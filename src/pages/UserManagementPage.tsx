@@ -4,6 +4,7 @@ import { userService } from '../features/users/userService'
 import { ApiError } from '../shared/api/apiClient'
 import { AppShell } from '../shared/components/AppShell'
 import { navigate } from '../shared/navigation/navigation'
+import { useAuth } from '../features/auth/AuthContext'
 
 const ROLES: Role[] = ['STUDENT', 'ORGANIZER', 'ADMIN']
 
@@ -14,6 +15,7 @@ const roleLabel: Record<Role, string> = {
 }
 
 export function UserManagementPage() {
+  const { refreshUser } = useAuth()
   const [users, setUsers] = useState<User[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -35,14 +37,14 @@ export function UserManagementPage() {
   }, [])
 
   const handleRoleChange = async (user: User, newRole: Role) => {
-    if (newRole === user.role) return
-
+if (newRole === user.role || savingId !== null) return
     setSavingId(user.id)
     setError('')
 
     try {
       const updated = await userService.changeRole(user.id, newRole)
       setUsers((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+      await refreshUser()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'No fue posible actualizar el rol')
     } finally {
@@ -95,7 +97,7 @@ export function UserManagementPage() {
                     <td>
                       <select
                         value={user.role}
-                        disabled={savingId === user.id}
+                        disabled={savingId !== null}
                         onChange={(event) => handleRoleChange(user, event.target.value as Role)}
                       >
                         {ROLES.map((role) => (

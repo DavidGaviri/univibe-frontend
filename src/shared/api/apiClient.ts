@@ -1,11 +1,14 @@
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080/api'
+const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8080/api')
+  .replace(/\/+$/, '')
+
+export const SESSION_EXPIRED = 'univibe:session-expired'
+export const PERMISSIONS_CHANGED = 'univibe:permissions-changed'
 
 interface ApiErrorBody {
   message?: string
   validationErrors?: Record<string, string> | null
 }
 
-/** Error de infraestructura que conserva el status HTTP para que la UI pueda decidir que hacer. */
 export class ApiError extends Error {
   status: number
   validationErrors: Record<string, string>
@@ -13,44 +16,91 @@ export class ApiError extends Error {
   constructor(
     message: string,
     status: number,
-    validationErrors: Record<string, string> = {},
+    fields: Record<string, string> = {},
   ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
-    this.validationErrors = validationErrors
+    this.validationErrors = fields
   }
 }
 
+export function errorMessage(error: unknown): string {
+  return error instanceof Error
+    ? error.message
+    : 'No se pudo completar la operación'
+}
+
 /**
- * Unico punto de acceso HTTP del frontend.
- * Centraliza URL base, JSON, cookie de sesion y tratamiento basico de errores (DRY).
+ * Único lugar que conoce fetch, las cookies y los errores HTTP.
+ * Los servicios y las páginas no repiten esta configuración.
  */
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
-  })
+  const headers = new Headers(options.headers)
+  headers.set('Accept', 'application/json')
 
+  if (options.body != null && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  let response: Response
+
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...options,
+      headers,
+      credentials: 'include',
+    })
+  } catch (error) {
+    if (options.signal?.aborted) throw error
+
+    throw new ApiError(
+      'No se pudo conectar con la API. Revisa el backend y CORS.',
+      0,
+    )
+  }
+
+  const isAuthRequest = path.startsWith('/auth/')
+
+  // Una sesión vencida debe devolver al usuario al login.
+  if (response.status === 401 && !isAuthRequest) {
+    window.dispatchEvent(new Event(SESSION_EXPIRED))
+  }
+
+  // Si cambió el rol, refrescamos la información de la sesión.
+  if (response.status === 403 && !isAuthRequest) {
+    window.dispatchEvent(new Event(PERMISSIONS_CHANGED))
+  }
+
+  // Logout devuelve 204 sin contenido.
   if (response.status === 204) {
     return undefined as T
   }
 
-  const body = (await response.json().catch(() => ({}))) as ApiErrorBody | T
+  const text = await response.text()
+  let body: unknown = null
+
+  if (text) {
+    try {
+      body = JSON.parse(text)
+    } catch {
+      throw new ApiError(
+        'La API no devolvió JSON válido. Revisa VITE_API_URL.',
+        response.status,
+      )
+    }
+  }
 
   if (!response.ok) {
-    const errorBody = body as ApiErrorBody
+    const failure = (body ?? {}) as ApiErrorBody
+
     throw new ApiError(
-      errorBody.message ?? 'Ocurrio un error al procesar la solicitud',
+      failure.message ?? `La solicitud falló (${response.status})`,
       response.status,
-      errorBody.validationErrors ?? {},
+      failure.validationErrors ?? {},
     )
   }
 

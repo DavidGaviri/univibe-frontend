@@ -37,8 +37,8 @@ export function LoginPage() {
         <p className="eyebrow">Eventos universitarios en un solo lugar</p>
         <h1>Conecta con la vida de tu universidad.</h1>
         <p className="hero-copy">
-          Este primer incremento permite registrarse, iniciar sesion y acceder a una experiencia
-          diferente segun el rol asignado.
+         Consulta eventos, revisa sus cupos e inscríbete en actividades universitarias.
+Si eres organizador, publica tus eventos desde tu panel.
         </p>
       </section>
 
